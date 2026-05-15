@@ -34,6 +34,7 @@
 // and to keep track in memory of logged block# before commit.
 struct logheader {
   int n;
+  uint checksum;
   int block[LOGBLOCKS];
   uint dirty_start[LOGBLOCKS];  // first dirty byte offset per block
   uint dirty_end[LOGBLOCKS];    // last dirty byte offset (exclusive) per block
@@ -58,6 +59,9 @@ struct log_stats{
 
     int concurrent_waits;
     int max_outstanding;
+
+    int recovery_success;
+    int recovery_failures;
 };
 
 struct log_stats stats;
@@ -129,11 +133,29 @@ write_head(void)
   brelse(buf);
 }
 
+static uint
+compute_checksum(void)
+{
+  uint sum = 0;
+  for(int i = 0; i < log.lh.n;i++){
+    sum ^= log.lh.block[i];
+  }
+  return sum;
+}
+
 static void
 recover_from_log(void)
 {
   read_head();
-  install_trans(1); // if committed, copy from log to disk
+  uint current = compute_checksum();
+  if(current == log.lh.checksum){
+    printf("[RECOVERY] checksum OK\n");
+    install_trans(1); // if committed, copy from log to disk
+    stats.recovery_success++;
+  }else{
+    printf("[RECOVERY] checksum FAILED\n");
+    stats.recovery_failures++;
+  }
   log.lh.n = 0;
   write_head(); // clear the log
   stats.recoveries++;
@@ -233,6 +255,7 @@ commit()
         stats.grouped_commits++;
     printf("[GROUP COMMIT] blocks=%d\n", log.lh.n);
     write_log();     // Write modified blocks from cache to log
+    log.lh.checksum = compute_checksum();
     write_head();    // Write header to disk -- the real commit
     install_trans(0); // Now install writes to home locations
     log.lh.n = 0;
