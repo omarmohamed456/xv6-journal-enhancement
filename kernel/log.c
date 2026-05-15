@@ -49,6 +49,15 @@ struct log {
 };
 struct log log;
 
+struct log_stats{
+    int commits;
+    int blocks_logged;
+    int recoveries;
+    int grouped_commits;
+};
+
+struct log_stats stats;
+
 static void recover_from_log(void);
 static void commit();
 
@@ -123,6 +132,7 @@ recover_from_log(void)
   install_trans(1); // if committed, copy from log to disk
   log.lh.n = 0;
   write_head(); // clear the log
+  stats.recoveries++;
 }
 
 // called at the start of each FS system call.
@@ -169,6 +179,7 @@ end_op(void)
   if(do_commit){
     // call commit w/o holding locks, since not allowed
     // to sleep with locks.
+    for(volatile int i = 0; i < 100000000; i++);
     commit();
     acquire(&log.lock);
     log.committing = 0;
@@ -207,6 +218,11 @@ static void
 commit()
 {
   if (log.lh.n > 0) {
+    stats.commits++;
+    stats.blocks_logged += log.lh.n;
+    if(log.lh.n>1)
+        stats.grouped_commits++;
+    printf("[GROUP COMMIT] blocks=%d\n", log.lh.n);
     write_log();     // Write modified blocks from cache to log
     write_head();    // Write header to disk -- the real commit
     install_trans(0); // Now install writes to home locations
