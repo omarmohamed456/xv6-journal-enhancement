@@ -53,7 +53,11 @@ struct log_stats{
     int commits;
     int blocks_logged;
     int recoveries;
+
     int grouped_commits;
+
+    int concurrent_waits;
+    int max_outstanding;
 };
 
 struct log_stats stats;
@@ -142,12 +146,17 @@ begin_op(void)
   acquire(&log.lock);
   while(1){
     if(log.committing){
+      stats.concurrent_waits++;
       sleep(&log, &log.lock);
-    } else if(log.lh.n + (log.outstanding+1)*MAXOPBLOCKS > LOGBLOCKS){
+    } else if(log.lh.n + (log.outstanding+1)*(MAXOPBLOCKS/2) > LOGBLOCKS){
       // this op might exhaust log space; wait for commit.
+      stats.concurrent_waits++;
       sleep(&log, &log.lock);
     } else {
       log.outstanding += 1;
+      if(log.outstanding > stats.max_outstanding)
+        stats.max_outstanding = log.outstanding;
+      printf("[CONCURRENT] outstanding= %d\n", log.outstanding);
       release(&log.lock);
       break;
     }
