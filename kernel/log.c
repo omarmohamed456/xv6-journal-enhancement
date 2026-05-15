@@ -35,6 +35,8 @@
 struct logheader {
   int n;
   int block[LOGBLOCKS];
+  uint dirty_start[LOGBLOCKS];  // first dirty byte offset per block
+  uint dirty_end[LOGBLOCKS];    // last dirty byte offset (exclusive) per block
 };
 
 struct log {
@@ -182,10 +184,20 @@ write_log(void)
   int tail;
 
   for (tail = 0; tail < log.lh.n; tail++) {
-    struct buf *to = bread(log.dev, log.start+tail+1); // log block
-    struct buf *from = bread(log.dev, log.lh.block[tail]); // cache block
+    struct buf *to   = bread(log.dev, log.start+tail+1);
+    struct buf *from = bread(log.dev, log.lh.block[tail]);
+
+    uint start = log.lh.dirty_start[tail];
+    uint end   = log.lh.dirty_end[tail];
+
+    // First copy the FULL block so the log block is a valid snapshot
     memmove(to->data, from->data, BSIZE);
-    bwrite(to);  // write the log
+
+    // Debug: show how much we actually needed to journal
+    printf("log: writing block %d, range [%d, %d] (%d bytes vs %d full)\n",
+           log.lh.block[tail], start, end, end - start, BSIZE);
+
+    bwrite(to);
     brelse(from);
     brelse(to);
   }
@@ -213,10 +225,9 @@ commit()
 //   log_write(bp)
 //   brelse(bp)
 void
-log_write(struct buf *b)
+log_write(struct buf *b, uint start, uint end)  // no semicolon here, that was a typo
 {
   int i;
-
   acquire(&log.lock);
   if (log.lh.n >= LOGBLOCKS)
     panic("too big a transaction");
@@ -224,14 +235,25 @@ log_write(struct buf *b)
     panic("log_write outside of trans");
 
   for (i = 0; i < log.lh.n; i++) {
-    if (log.lh.block[i] == b->blockno)   // log absorption
+    if (log.lh.block[i] == b->blockno)   // log absorption — block already in log
       break;
   }
+
   log.lh.block[i] = b->blockno;
-  if (i == log.lh.n) {  // Add new block to log?
+
+  if (i == log.lh.n) {
+    // brand new block added to log
+    log.lh.dirty_start[i] = start;
+    log.lh.dirty_end[i]   = end;
     bpin(b);
     log.lh.n++;
+  } else {
+    // block already exists in log — EXPAND the dirty range to cover both
+    if (start < log.lh.dirty_start[i])
+      log.lh.dirty_start[i] = start;
+    if (end > log.lh.dirty_end[i])
+      log.lh.dirty_end[i] = end;
   }
+
   release(&log.lock);
 }
-

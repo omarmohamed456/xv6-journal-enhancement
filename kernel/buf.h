@@ -8,5 +8,8 @@ struct buf {
   struct buf *prev; // LRU cache list
   struct buf *next;
   uchar data[BSIZE];
+
+  uint dirty_start;   // offset of first dirty byte
+  uint dirty_end;     // offset past last dirty byte (0 = full block)
 };
 

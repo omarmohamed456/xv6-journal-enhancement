@@ -55,7 +55,7 @@ bzero(int dev, int bno)
 
   bp = bread(dev, bno);
   memset(bp->data, 0, BSIZE);
-  log_write(bp);
+  log_write(bp, 0, BSIZE);  // entire block zeroed
   brelse(bp);
 }
 
@@ -76,7 +76,8 @@ balloc(uint dev)
       m = 1 << (bi % 8);
       if((bp->data[bi/8] & m) == 0){  // Is block free?
         bp->data[bi/8] |= m;  // Mark block in use.
-        log_write(bp);
+        uint byte_off = bi / 8;
+        log_write(bp, byte_off, byte_off + 1);  // only the one bitmap byte changed
         brelse(bp);
         bzero(dev, b + bi);
         return b + bi;
@@ -101,7 +102,8 @@ bfree(int dev, uint b)
   if((bp->data[bi/8] & m) == 0)
     panic("freeing free block");
   bp->data[bi/8] &= ~m;
-  log_write(bp);
+  uint byte_off = bi / 8;
+  log_write(bp, byte_off, byte_off + 1);  // only the one bitmap byte changed
   brelse(bp);
 }
 
@@ -209,7 +211,8 @@ ialloc(uint dev, short type)
     if(dip->type == 0){  // a free inode
       memset(dip, 0, sizeof(*dip));
       dip->type = type;
-      log_write(bp);   // mark it allocated on the disk
+      uint inode_off = (inum % IPB) * sizeof(struct dinode);
+      log_write(bp, inode_off, inode_off + sizeof(struct dinode));  // only this inode changed
       brelse(bp);
       return iget(dev, inum);
     }
@@ -237,7 +240,8 @@ iupdate(struct inode *ip)
   dip->nlink = ip->nlink;
   dip->size = ip->size;
   memmove(dip->addrs, ip->addrs, sizeof(ip->addrs));
-  log_write(bp);
+  uint inode_off = (ip->inum % IPB) * sizeof(struct dinode);
+  log_write(bp, inode_off, inode_off + sizeof(struct dinode));  // only this inode changed
   brelse(bp);
 }
 
@@ -433,7 +437,8 @@ bmap(struct inode *ip, uint bn)
       addr = balloc(ip->dev);
       if(addr){
         a[bn] = addr;
-        log_write(bp);
+        uint slot_off = bn * sizeof(uint);
+        log_write(bp, slot_off, slot_off + sizeof(uint));  // only this address slot changed
       }
     }
     brelse(bp);
@@ -546,7 +551,8 @@ writei(struct inode *ip, int user_src, uint64 src, uint off, uint n)
       brelse(bp);
       break;
     }
-    log_write(bp);
+    uint start = off % BSIZE;
+    log_write(bp, start, start + m);  // only the bytes actually written
     brelse(bp);
   }
 
