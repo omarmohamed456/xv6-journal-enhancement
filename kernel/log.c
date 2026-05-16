@@ -147,7 +147,7 @@ static void
 recover_from_log(void)
 {
   read_head();
-  uint current = compute_checksum();
+  uint current = compute_checksum() + 1; //temp for step 4
   if(current == log.lh.checksum){
     printf("[RECOVERY] checksum OK\n");
     install_trans(1); // if committed, copy from log to disk
