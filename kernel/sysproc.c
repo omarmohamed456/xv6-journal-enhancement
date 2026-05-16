@@ -6,6 +6,8 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "vm.h"
+#include "log.h"
+extern struct log_stats stats;
 
 uint64
 sys_exit(void)
@@ -81,6 +83,22 @@ sys_pause(void)
     sleep(&ticks, &tickslock);
   }
   release(&tickslock);
+  return 0;
+}
+
+uint64
+sys_logstats(void)
+{
+  printf("\n===== LOG STATS =====\n");
+  printf("commits: %d\n", stats.commits);
+  printf("blocks_written: %d\n", stats.blocks_written);
+  printf("grouped_commits: %d\n", stats.grouped_commits);
+  printf("waits: %d\n", stats.concurrent_waits);
+  printf("max_outstanding: %d\n", stats.max_outstanding);
+  printf("recovery_success: %d\n", stats.recovery_success);
+  printf("recovery_failures: %d\n", stats.recovery_failures);
+  printf("=====================\n");
+
   return 0;
 }
 
